@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="referrer" content="no-referrer">
+<title>AO3导航页</title>
+<script>
+  (function() {
+    var saved = localStorage.getItem('ao3-theme');
+    var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    if (saved === 'dark' || (!saved && prefersDark)) {
+      document.documentElement.setAttribute('data-theme', 'dark');
+    }
+  })();
+</script>
+<link rel="dns-prefetch" href="//archiveofourown.org">
+<link rel="dns-prefetch" href="//h0.ao3-cn.asia">
+<link rel="dns-prefetch" href="//h1.ao3-cn.asia">
+<link rel="dns-prefetch" href="//h2.ao3-cn.asia">
+<link rel="dns-prefetch" href="//h3.ao3-cn.asia">
+<style>
+  :root {
+    --bg: #f6f4f0;
+    --card: #ffffff;
+    --text: #2b2b2b;
+    --muted: #8a8a8a;
+    --accent: #900;
+    --accent-hover: #700;
+    --border: rgba(0,0,0,.05);
+    --shadow: 0 2px 10px rgba(0,0,0,.05);
+    --shadow-hover: 0 6px 20px rgba(0,0,0,.09);
+    --ok: #2e7d32;
+    --ok-bg: #e8f5e9;
+    --warn: #ef6c00;
+    --warn-bg: #fff3e0;
+    --bad: #c62828;
+    --bad-bg: #ffebee;
+    --detect-bg: #eeeeee;
+    --section: #6b6b6b;
+    --empty-bg: #fafafa;
+  }
+  [data-theme="dark"] {
+    --bg: #151515;
+    --card: #222222;
+    --text: #e6e6e6;
+    --muted: #8a8a8a;
+    --accent: #e74c3c;
+    --accent-hover: #c0392b;
+    --border: rgba(255,255,255,.06);
+    --shadow: 0 2px 10px rgba(0,0,0,.3);
+    --shadow-hover: 0 6px 20px rgba(0,0,0,.5);
+    --ok: #66bb6a;
+    --ok-bg: rgba(102,187,106,.18);
+    --warn: #ffa726;
+    --warn-bg: rgba(255,167,38,.18);
+    --bad: #ef5350;
+    --bad-bg: rgba(239,83,80,.18);
+    --detect-bg: #333333;
+    --section: #999999;
+    --empty-bg: #1d1d1d;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 48px 16px 32px;
+    transition: background .2s, color .2s;
+  }
+  h1 { font-size: 28px; margin: 0 0 6px; letter-spacing: 1px; text-align: center; }
+  .subtitle { color: var(--muted); font-size: 14px; margin-bottom: 36px; text-align: center; }
+
+  .theme-toggle {
+    position: fixed;
+    top: 16px;
+    right: 16px;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--text);
+    font-size: 20px;
+    cursor: pointer;
+    box-shadow: var(--shadow);
+    z-index: 100;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: transform .15s, box-shadow .15s, background .2s;
+  }
+  .theme-toggle:hover { transform: scale(1.06); box-shadow: var(--shadow-hover); }
+
+  .section { width: 100%; max-width: 720px; margin-bottom: 28px; }
+  .section-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--section);
+    margin: 0 0 12px;
+    padding-left: 4px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+  }
+  .grid { width: 100%; display: grid; grid-template-columns: 1fr; gap: 14px; }
+  @media (min-width: 640px) { .grid:not(.grid-single) { grid-template-columns: 1fr 1fr; } }
+
+  .card {
+    background: var(--card);
+    border-radius: 14px;
+    padding: 18px 20px;
+    box-shadow: var(--shadow);
+    border: 1px solid var(--border);
+    text-decoration: none;
+    color: inherit;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    transition: transform .15s ease, box-shadow .15s ease, background .2s;
+    position: relative;
+    cursor: pointer;
+  }
+  .card:hover { transform: translateY(-2px); box-shadow: var(--shadow-hover); }
+  .card.disabled { opacity: .55; cursor: not-allowed; }
+  .card .name {
+    font-size: 17px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .card .name .left { display: flex; align-items: center; gap: 8px; }
+  .medal { font-size: 18px; line-height: 1; }
+  .card .desc { font-size: 13px; color: var(--muted); line-height: 1.5; }
+  .badge {
+    font-size: 12px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--detect-bg);
+    color: var(--muted);
+    white-space: nowrap;
+    /* 固定宽度 + 居中，保证「检测中…」「不可达」「123 ms」占据完全一致的位置 */
+    width: 76px;
+    flex: 0 0 76px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .badge.ok   { background: var(--ok-bg);   color: var(--ok); }
+  .badge.warn { background: var(--warn-bg); color: var(--warn); }
+  .badge.bad  { background: var(--bad-bg);  color: var(--bad); }
+  .badge.detecting { animation: pulse 1.2s infinite; }
+  @keyframes pulse { 0%,100% { opacity: .5; } 50% { opacity: 1; } }
+
+  .actions {
+    margin-top: 8px;
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .btn {
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--text);
+    padding: 9px 18px;
+    border-radius: 999px;
+    font-size: 13px;
+    cursor: pointer;
+    transition: background .15s, color .15s;
+  }
+  .btn:hover { background: var(--bg); }
+  .btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .btn.primary:hover { background: var(--accent-hover); }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+
+  .footer {
+    margin-top: 40px;
+    font-size: 12px;
+    color: var(--muted);
+    text-align: center;
+    line-height: 1.7;
+    max-width: 720px;
+  }
+  .empty {
+    text-align: center;
+    color: var(--muted);
+    padding: 20px;
+    font-size: 13px;
+    background: var(--empty-bg);
+    border-radius: 14px;
+    border: 1px dashed var(--border);
+  }
+  .toast {
+    position: fixed;
+    left: 50%;
+    bottom: 32px;
+    transform: translateX(-50%);
+    background: var(--text);
+    color: var(--bg);
+    padding: 10px 20px;
+    border-radius: 999px;
+    font-size: 13px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .2s ease;
+    z-index: 99;
+  }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+
+<button class="theme-toggle" id="themeToggle" aria-label="切换主题">🌙</button>
+
+<h1>AO3导航页</h1>
+<div class="subtitle">正在检测各线路延迟，请稍候…</div>
+
+<div class="section">
+  <h2 class="section-title">官方源站</h2>
+  <div class="grid grid-single" id="gridOfficial"></div>
+</div>
+
+<div class="section">
+  <h2 class="section-title">加速线路</h2>
+  <div class="grid" id="gridMain"></div>
+</div>
+
+<div class="section">
+  <h2 class="section-title">其他镜像</h2>
+  <div class="grid grid-single" id="gridOthers"></div>
+</div>
+
+<div class="actions">
+  <button class="btn primary" id="fastestBtn" disabled>⚡ 进入最快线路</button>
+  <button class="btn" id="refreshBtn" disabled>🔄 重新检测</button>
+</div>
+
+<div class="footer">
+  点击任意条目即可跳转。若页面无法加载，说明该站点暂时不可用，请切换其他线路。
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  const MAIN_LINES = [
+    { url: 'https://h0.ao3-cn.asia', label: '主线路 1', desc: '主线路，稳定优先' },
+    { url: 'https://h1.ao3-cn.asia', label: '主线路 2', desc: '备用线路' },
+    { url: 'https://h2.ao3-cn.asia', label: '主线路 3', desc: '备用线路' },
+    { url: 'https://h3.ao3-cn.asia', label: '主线路 4', desc: '备用线路' }
+  ];
+
+  const OFFICIAL = [
+    { url: 'https://archiveofourown.org', label: '官方源站', desc: 'Archive of Our Own 官方站点，部分网络环境可能无法直接访问' }
+  ];
+
+  const OTHERS = [];
+
+  // ====== 主题切换 ======
+  const themeToggle = document.getElementById('themeToggle');
+  function updateThemeIcon() {
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+    themeToggle.textContent = isDark ? '☀️' : '🌙';
+    themeToggle.title = isDark ? '切换到亮色模式' : '切换到暗色模式';
+  }
+  themeToggle.addEventListener('click', () => {
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+    if (isDark) {
+      document.documentElement.removeAttribute('data-theme');
+      localStorage.setItem('ao3-theme', 'light');
+    } else {
+      document.documentElement.setAttribute('data-theme', 'dark');
+      localStorage.setItem('ao3-theme', 'dark');
+    }
+    updateThemeIcon();
+  });
+  updateThemeIcon();
+
+  // ====== 通用 ======
+  const CURRENT_HOST = location.hostname.toLowerCase().replace(/^www\./, '');
+  const toast = document.getElementById('toast');
+  const fastestBtn = document.getElementById('fastestBtn');
+  const refreshBtn = document.getElementById('refreshBtn');
+  let mainResults = [];
+
+  function showToast(msg, ms = 2400) {
+    toast.textContent = msg;
+    toast.classList.add('show');
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(() => toast.classList.remove('show'), ms);
+  }
+
+  function fmtMs(ms) {
+    if (!isFinite(ms)) return '不可达';
+    if (ms < 1000) return Math.round(ms) + ' ms';
+    return (ms / 1000).toFixed(2) + ' s';
+  }
+
+  function probeOnce(url, timeout = 4000) {
+    return new Promise((resolve) => {
+      const start = performance.now();
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => { ctrl.abort(); resolve(Infinity); }, timeout);
+      fetch(url + '/?probe=' + Date.now() + '-' + Math.random().toString(36).slice(2), {
+        method: 'HEAD',
+        mode: 'no-cors',
+        cache: 'no-store',
+        credentials: 'omit',
+        signal: ctrl.signal
+      }).then(() => {
+        clearTimeout(timer);
+        resolve(performance.now() - start);
+      }).catch(() => {
+        clearTimeout(timer);
+        resolve(Infinity);
+      });
+    });
+  }
+
+  async function probe(url, samples = 3) {
+    let best = Infinity;
+    for (let i = 0; i < samples; i++) {
+      let t = await probeOnce(url);
+      if (!isFinite(t)) t = await probeOnce(url);
+      if (t < best) best = t;
+    }
+    return best;
+  }
+
+  // ====== 分组渲染 ======
+  async function runGroup(container, list, {
+    excludeSelf = false,
+    guardUnreachable = false,
+    showMedal = false,
+    emptyText = '暂无可用的站点'
+  } = {}) {
+    let items = list;
+    if (excludeSelf) {
+      items = list.filter(m => {
+        const h = new URL(m.url).hostname.toLowerCase().replace(/^www\./, '');
+        return h !== CURRENT_HOST;
+      });
+    }
+
+    if (items.length === 0) {
+      container.innerHTML = `<div class="empty">${emptyText}</div>`;
+      return [];
+    }
+
+    // 骨架：检测中徽章与最终不可达徽章位置、尺寸完全一致
+    container.innerHTML = '';
+    items.forEach(n => {
+      const a = document.createElement('div');
+      a.className = 'card disabled';
+      a.innerHTML = `
+        <div class="name">
+          <span class="left">${n.label}</span>
+          <span class="badge detecting" data-badge>检测中…</span>
+        </div>
+        <div class="desc">${n.desc}</div>
+      `;
+      container.appendChild(a);
+    });
+
+    // 并发探测
+    const results = await Promise.all(items.map(async n => {
+      const ms = await probe(n.url);
+      return { ...n, ms };
+    }));
+
+    // 排序：可达优先，延迟升序
+    results.sort((a, b) => {
+      if (a.ms === Infinity && b.ms === Infinity) return 0;
+      if (a.ms === Infinity) return 1;
+      if (b.ms === Infinity) return -1;
+      return a.ms - b.ms;
+    });
+
+    // 最终渲染
+    container.innerHTML = '';
+    const okCount = results.filter(r => isFinite(r.ms)).length;
+    results.forEach((item, idx) => {
+      const a = document.createElement('a');
+      a.className = 'card';
+      a.href = item.url;
+      a.dataset.url = item.url;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+
+      let medal = '';
+      if (showMedal && isFinite(item.ms) && okCount > 1) {
+        if (idx === 0) medal = '<span class="medal">🥇</span>';
+        else if (idx === 1) medal = '<span class="medal">🥈</span>';
+        else if (idx === 2) medal = '<span class="medal">🥉</span>';
+      }
+
+      let badgeCls, badgeText;
+      if (!isFinite(item.ms)) {
+        badgeCls = 'bad';
+        badgeText = '不可达';
+      } else if (item.ms < 400) {
+        badgeCls = 'ok';
+        badgeText = fmtMs(item.ms);
+      } else if (item.ms < 1000) {
+        badgeCls = 'warn';
+        badgeText = fmtMs(item.ms);
+      } else {
+        badgeCls = 'bad';
+        badgeText = fmtMs(item.ms);
+      }
+
+      a.innerHTML = `
+        <div class="name">
+          <span class="left">${medal}${item.label}</span>
+          <span class="badge ${badgeCls}" data-badge>${badgeText}</span>
+        </div>
+        <div class="desc">${item.desc}</div>
+      `;
+
+      if (guardUnreachable) {
+        a.addEventListener('click', (e) => {
+          if (!isFinite(item.ms)) {
+            e.preventDefault();
+            if (confirm('该站点当前不可达，仍要尝试访问吗？')) {
+              window.open(item.url, '_blank', 'noopener');
+            }
+          }
+        });
+      }
+
+      container.appendChild(a);
+    });
+
+    return results;
+  }
+
+  // ====== 主流程 ======
+  const gridMain = document.getElementById('gridMain');
+  const gridOfficial = document.getElementById('gridOfficial');
+  const gridOthers = document.getElementById('gridOthers');
+  const subtitle = document.querySelector('.subtitle');
+
+  async function runAll() {
+    fastestBtn.disabled = true;
+    refreshBtn.disabled = true;
+    subtitle.textContent = '正在检测各线路延迟，请稍候…';
+
+    const [main] = await Promise.all([
+      runGroup(gridMain, MAIN_LINES, {
+        excludeSelf: true,
+        guardUnreachable: true,
+        showMedal: true
+      }),
+      runGroup(gridOfficial, OFFICIAL, {
+        guardUnreachable: true,
+        showMedal: false,
+        emptyText: '暂无官方源站配置'
+      }),
+      runGroup(gridOthers, OTHERS, {
+        guardUnreachable: true,
+        showMedal: false,
+        emptyText: '暂无其他镜像站，可在代码中配置'
+      })
+    ]);
+
+    mainResults = main;
+    const anyMainOk = main.some(r => isFinite(r.ms));
+    fastestBtn.disabled = !anyMainOk;
+    refreshBtn.disabled = false;
+
+    if (anyMainOk) {
+      subtitle.textContent = '测速完成，点击任意条目即可访问';
+    } else {
+      subtitle.textContent = '所有加速线路均不可达，请检查网络或稍后再试';
+      showToast('所有加速线路均不可达');
+    }
+  }
+
+  fastestBtn.addEventListener('click', () => {
+    const best = mainResults.find(r => isFinite(r.ms));
+    if (best) {
+      window.location.href = best.url;
+    } else {
+      showToast('暂未检测到可用线路');
+    }
+  });
+
+  refreshBtn.addEventListener('click', runAll);
+
+  [...MAIN_LINES, ...OFFICIAL, ...OTHERS].forEach(m => {
+    const l = document.createElement('link');
+    l.rel = 'preconnect';
+    l.href = m.url;
+    l.crossOrigin = 'anonymous';
+    document.head.appendChild(l);
+  });
+
+  runAll();
+})();
+</script>
+
+</body>
+</html>
