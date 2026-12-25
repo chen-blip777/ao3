@@ -8,7 +8,8 @@ set -Eeuo pipefail
 # 功能:
 #   - 分步交互提示 + 输入校验 + 自动纠正常见格式
 #   - 可选 Let's Encrypt SSL 开关（Y/n）
-#   - 行级错误捕获 / 预检 / 部署后自检 / 证书有效期告警
+#   - 兼容 curl | sudo bash（强制从 /dev/tty 读取输入）
+#   - 行级错误捕获 / 预检 / 部署后自检 / 证书有效期检查
 # ============================================================
 
 UPSTREAM_MAIN="archiveofourown.org"
@@ -59,7 +60,7 @@ fi
 # ---------- 2. 终端安全读取 ----------
 # 兼容 curl ... | sudo bash：强制从 /dev/tty 读取键盘输入
 open_tty() {
-    if ! exec 3</dev/tty 2>/dev/null; then
+    if ! { exec 3</dev/tty; } 2>/dev/null; then
         err "无法打开交互终端 /dev/tty。"
         err "请改用“先下载再执行”的方式："
         err "  curl -fsSL -o /tmp/ao3-proxy-install.sh https://raw.githubusercontent.com/chen-blip777/ao3/main/install.sh"
@@ -68,7 +69,7 @@ open_tty() {
     fi
 }
 close_tty() {
-    exec 3<&- 2>/dev/null || true
+    { exec 3<&-; } 2>/dev/null || true
 }
 trap 'close_tty' EXIT
 
@@ -104,18 +105,20 @@ ask_tty() {
 
 normalize_domain() {
     local d="$1"
+    d="${d,,}"
     d="${d#http://}"
     d="${d#https://}"
     d="${d%%/*}"
     d="${d%%:*}"
     d="${d%.}"
-    printf '%s' "${d,,}"
+    printf '%s' "$d"
 }
 
 valid_domain() {
     local d="$1"
     [[ "$d" =~ ^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}$ ]]
 }
+
 # ---------- 3. 分步交互输入 ----------
 banner "步骤 1/4：配置反向代理主域名"
 info "用途：用户访问 AO3 反代时使用的域名。"
@@ -205,7 +208,6 @@ else
     echo >&2
     info "步骤 4/4：已跳过 SSL，因此无需填写证书邮箱。"
 fi
-
 # ---------- 安装前确认 ----------
 echo >&2
 banner "安装前配置确认"
@@ -231,6 +233,7 @@ while true; do
         *) warn "请输入 Y 或 n。" ;;
     esac
 done
+
 # ---------- 4. 包管理器检测 ----------
 if command -v apt-get >/dev/null 2>&1; then
     PKG_MGR="apt"
@@ -304,7 +307,7 @@ if [[ "$MEDIA_DOMAIN" != "$PROXY_DOMAIN" ]]; then
 fi
 
 log "预检 3/3：测试到 AO3 上游的连通性..."
-code_main=$(curl -sS --max-time 15 -o /dev/null -w "%{http_code}" "https://${UPSTREAM_MAIN}" 2>/dev/null || echo "000")
+code_main=$(curl -sS --max-time 15 -o /dev/null -w "%{http_code}" "https://${UPSTREAM_MAIN}" 2>/dev/null) || code_main="000"
 if [[ "$code_main" == "000" ]]; then
     err "服务器无法建立到 https://${UPSTREAM_MAIN} 的连接。"
     err "反代前提是这台服务器本身能直连 AO3，请检查网络/DNS/出口限制。"
@@ -312,12 +315,13 @@ if [[ "$code_main" == "000" ]]; then
 fi
 log "上游 ${UPSTREAM_MAIN} 可达（HTTP ${code_main}）。"
 
-code_media=$(curl -sS --max-time 15 -o /dev/null -w "%{http_code}" "https://${UPSTREAM_MEDIA}" 2>/dev/null || echo "000")
+code_media=$(curl -sS --max-time 15 -o /dev/null -w "%{http_code}" "https://${UPSTREAM_MEDIA}" 2>/dev/null) || code_media="000"
 if [[ "$code_media" == "000" ]]; then
     warn "无法连接 https://${UPSTREAM_MEDIA}，媒体子域反代可能不可用。"
 else
     log "上游 ${UPSTREAM_MEDIA} 可达（HTTP ${code_media}）。"
 fi
+
 # ---------- 6. 安装 Nginx / Certbot ----------
 banner "安装 Nginx 与 SSL 组件"
 install_nginx_deps
@@ -396,7 +400,6 @@ cert_path_for() {
         fi
     fi
 }
-
 # ---------- 10. Nginx 配置辅助函数 ----------
 emit_proxy_common() {
     local up_name="$1"
@@ -451,6 +454,7 @@ emit_location_root() {
     emit_proxy_common "$up_name" "$up_host"
     echo "    }"
 }
+
 # ---------- 11. 写入主配置 ----------
 banner "生成 Nginx 反向代理配置"
 : > "$SITE_CONF"
@@ -586,6 +590,7 @@ EOF
 fi
 
 log "Nginx 配置文件已写入: ${SITE_CONF}"
+
 # ---------- 12. 测试并重载 ----------
 nginx -t </dev/null
 systemctl reload nginx </dev/null
@@ -619,7 +624,6 @@ if [[ "$ENABLE_SSL" == "yes" ]]; then
 else
     info "已跳过 Certbot 证书申请（当前为 HTTP-only 模式）。"
 fi
-
 # ---------- 14. 部署后自检 ----------
 banner "部署后自检"
 
@@ -642,7 +646,7 @@ code="000"
 for attempt in 1 2 3; do
     code=$(curl -sS -k -o /dev/null -w "%{http_code}" -L --max-time 25 \
         --resolve "${PROXY_DOMAIN}:${PORT}:127.0.0.1" \
-        "$url" 2>/dev/null || echo "000")
+        "$url" 2>/dev/null) || code="000"
     if [[ "$code" =~ ^(200|301|302|403)$ ]]; then
         break
     fi
@@ -695,7 +699,6 @@ if [[ "$ENABLE_SSL" == "yes" ]]; then
         check_cert_expiry "$MEDIA_DOMAIN"
     fi
 fi
-
 # ---------- 15. 输出摘要 ----------
 banner "部署完成"
 echo "  访问入口 : ${SCHEME}://${PROXY_DOMAIN}" >&2
